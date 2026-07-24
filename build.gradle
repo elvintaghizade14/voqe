@@ -1,19 +1,60 @@
+import org.apache.tools.ant.filters.ReplaceTokens
+
 // root build.gradle
 plugins {
+    // Core Gradle Plugins
     id 'idea'
     id 'base'
-    // Apply Spring dependency management globally without applying the Spring Boot plugin itself
+
+    /**
+     * Since core plugins are already downloaded and built-in, Gradle flags `apply false` as an invalid command:
+     *
+     * id 'jacoco' apply false
+     * id 'checkstyle' apply false
+     * id 'java-library' apply false
+     * id 'maven-publish' apply false
+     */
+
+    // Quality, Security & Tooling Plugins
+    alias(libs.plugins.sonarqube) // Applied directly to root project
+    alias(libs.plugins.pitest) apply false
+    alias(libs.plugins.spotbugs) apply false
+    alias(libs.plugins.spotless) apply false
+    alias(libs.plugins.errorprone) apply false
+    alias(libs.plugins.dependency.check) apply false
+
     alias(libs.plugins.spring.boot) apply false
     alias(libs.plugins.spring.dependency.management) apply false
 }
 
+// Global SonarQube Settings
+sonar {
+    properties {
+        property "sonar.projectName", "voqe"
+        property "sonar.projectKey", "voqe"
+        property "sonar.host.url", System.getenv("SONAR_HOST_URL") ?: project.findProperty('localSonarHostUrl')
+        property "sonar.host.url", providers.environmentVariable("SONAR_HOST_URL")
+            .orElse(providers.gradleProperty("localSonarHostUrl"))
+            .getOrElse("http://localhost:9000")
+    }
+}
+
 subprojects {
-    apply plugin: 'java-library'
+    apply plugin: 'java-base'
+    apply plugin: 'jacoco'
     apply plugin: 'checkstyle'
+    apply plugin: 'com.github.spotbugs'
+    apply plugin: 'net.ltgt.errorprone'
+    apply plugin: 'com.diffplug.spotless'
+    apply plugin: 'org.owasp.dependencycheck'
     apply plugin: 'io.spring.dependency-management'
 
-    group = project.property('group')
-    version = project.property('version')
+    group = providers.gradleProperty('group').get()
+    version = providers.gradleProperty('version').get()
+
+    // Fail-fast if gradle.properties is missing critical values
+    // group = project.findProperty('group') ?: throw new GradleException("BUILD FAILED: Missing 'group' in gradle.properties")
+    // version = project.findProperty('version') ?: throw new GradleException("BUILD FAILED: Missing 'version' in gradle.properties")
 
     java {
         toolchain {
@@ -21,14 +62,19 @@ subprojects {
         }
     }
 
-    // Standardize Checkstyle across all modules
-    checkstyle {
-        toolVersion = libs.versions.checkstyleTool.get()
-        configFile = rootProject.file("config/checkstyle/checkstyle.xml")
-        maxErrors = 0
-        maxWarnings = 0
-        // Reads the toggle from the skipCheckstyle property we set in gradle.properties
-        ignoreFailures = project.findProperty('skipCheckstyle') == 'true'
+    // Suppress pedantic Javadoc missing-tag warnings during build
+    tasks.withType(Javadoc).configureEach {
+        options.addStringOption('Xdoclint:none', '-quiet')
+        failOnError = false
+    }
+
+    processResources {
+        filesMatching('**/application.yml') {
+            filter(ReplaceTokens, tokens: [
+                'project.group'  : project.group.toString(),
+                'project.version': project.version.toString()
+            ])
+        }
     }
 
     // Ensures Spring Cloud versions are aligned across all modules
@@ -41,25 +87,161 @@ subprojects {
 
     // Shared testing dependencies for every module
     dependencies {
-        // Lombok is needed everywhere
+        // Error Prone compiler engine
+        errorprone libs.errorprone.core
+
+        // Lombok is needed almost everywhere!
         compileOnly libs.lombok
         annotationProcessor libs.lombok
 
         // The core testing bundle we defined in libs.versions.toml
         testImplementation libs.bundles.test.core
-        testCompileOnly libs.lombok
         testAnnotationProcessor libs.lombok
+        testCompileOnly libs.lombok
+
+        // FindSecBugs is registered as a SpotBugs plugin
+        spotbugsPlugins libs.findsecbugs.plugin
+    }
+
+    spotbugs {
+        effort = 'max'
+        reportLevel = 'high'
+        ignoreFailures = false
+    }
+
+    spotless {
+        java {
+            googleJavaFormat()
+            removeUnusedImports()
+            trimTrailingWhitespace()
+            endWithNewline()
+        }
+    }
+
+    // Standardize Checkstyle across all modules
+    checkstyle {
+        maxErrors = 0
+        maxWarnings = 0
+        toolVersion = libs.versions.checkstyle.get()
+        configFile = rootProject.file("config/checkstyle/checkstyle.xml")
+        ignoreFailures = project.findProperty('skipCheckstyle') == 'true'
     }
 
     tasks.withType(Test).configureEach {
+        // Configure all Test tasks to use JUnit 5
         useJUnitPlatform()
+
+        // Enable parallel test execution
+        // Note: Use @Execution(ExecutionMode.SAME_THREAD) on specific integration test classes that cannot safely
+        // run concurrently, or ensure Testcontainers are mapped to dynamic random ports.
+        systemProperty 'junit.jupiter.execution.parallel.enabled', 'true'
+        systemProperty 'junit.jupiter.execution.parallel.config.dynamic.factor', '1'
+        systemProperty 'junit.jupiter.execution.parallel.config.strategy', 'dynamic'
+        systemProperty 'junit.jupiter.execution.parallel.mode.default', 'concurrent'
+        systemProperty 'junit.jupiter.execution.parallel.mode.classes.default', 'concurrent'
+
+        testLogging {
+            events "passed", "skipped", "failed"
+            exceptionFormat "full"
+        }
+
+        // Automatically generate JaCoCo report after tests run
+        finalizedBy jacocoTestReport
     }
 
-    // TODO: Delete the build task registration it will throw task already exists the moment a module is uncommented:
-    tasks.register('build') {
-        dependsOn subprojects.collect { it.tasks.named('build') }
+    // 1. Define default base exclusions shared by all modules
+    ext.jacocoExcludes = [
+        '**/dto/**',
+        '**/model/**',
+        '**/event/**',
+        '**/config/**',
+        '**/exception/**',
+        '**/*Application.*'
+    ]
+
+    // 2. Configure JaCoCo tasks AFTER the subproject script finishes evaluating
+    afterEvaluate {
+        // Read whatever the final jacocoExcludes list is for this subproject
+        def finalExcludes = project.ext.has('jacocoExcludes') ? project.ext.jacocoExcludes : []
+
+        jacocoTestReport {
+            dependsOn test
+            reports {
+                xml.required = true
+                html.required = true
+            }
+        }
+
+        jacocoTestCoverageVerification {
+            dependsOn jacocoTestReport
+            violationRules {
+                rule {
+                    limit {
+                        counter = 'LINE'
+                        minimum = 0.81  // Fails build if test coverage on core logic is below 81%
+                    }
+                }
+            }
+        }
+
+        // Apply exclusions to both report generation and threshold verification
+        [jacocoTestReport, jacocoTestCoverageVerification].each { task ->
+            task.classDirectories.setFrom(files(task.classDirectories.files.collect {
+                fileTree(dir: it, exclude: finalExcludes)
+            }))
+        }
+
+        // Automatically verify coverage during ./gradlew check
+        check.dependsOn jacocoTestCoverageVerification
     }
 
-    // Generate and commit your Gradle dependency verification metadata to lock down secure builds via:
-    // ./gradlew --write-verification-metadata sha256
+    dependencyCheck {
+        format = 'ALL'
+        // Fails build if a vulnerability with CVSS score >= 7.0 (High/Critical) is found
+        failBuildOnCVSS = 7.0
+        suppressionFile = rootProject.file("config/owasp/suppressions.xml")
+        analyzers {
+            assemblyEnabled = false // Disable .NET analyzer for Java projects to speed up check
+        }
+    }
 }
+
+// Configuration ONLY for Shared Libraries (e.g., common-core, common-web, common-*)
+configure(subprojects.findAll { it.name.startsWith('common-') }) {
+    apply plugin: 'java-library'
+
+    java {
+        withSourcesJar()
+        withJavadocJar()
+    }
+
+    dependencies {
+        // Libraries can use 'api' to expose transitives down to services
+    }
+}
+
+// Configuration ONLY for Runnable Microservices (e.g., services/order-service)
+configure(subprojects.findAll { !it.name.startsWith('common-') }) {
+    apply plugin: 'java'
+    apply plugin: 'org.springframework.boot'
+
+    // Spring Boot services build fat JARs, not standard library JARs
+    bootJar {
+        enabled = true
+    }
+    jar {
+        enabled = false // Disable standard thin jar generation for services
+    }
+
+    dependencies {
+        // Services only use 'implementation', never 'api'
+    }
+}
+
+/*
+* Generate and commit your Gradle dependency verification metadata to lock down secure builds via:
+*               ./gradlew --write-verification-metadata sha256,pgp help
+*  - `help` runs a lightweight Gradle lifecycle task just to force it to resolve your plugins.
+*  - `--write-verification-metadata` tells Gradle to download the missing dependencies, calculate their hashes,
+*                                    and automatically update your verification-metadata.xml file.
+*/
