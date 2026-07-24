@@ -21,16 +21,10 @@ subprojects {
         }
     }
 
-    repositories {
-        mavenLocal()
-        mavenCentral()
-    }
-
     // Standardize Checkstyle across all modules
     checkstyle {
         toolVersion = libs.versions.checkstyleTool.get()
         configFile = rootProject.file("config/checkstyle/checkstyle.xml")
-        // Fails the build ifs there are any Checkstyle violations
         maxErrors = 0
         maxWarnings = 0
         // Reads the toggle from the skipCheckstyle property we set in gradle.properties
