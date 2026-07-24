@@ -12,7 +12,7 @@ springDependencyManagement = "1.1.4"
 # Utilities & Static Analysis
 jackson = "3.0.0"
 pitest = "1.19.0"
-lombok = "1.18.30"
+lombok = "1.18.46"
 spotless = "8.8.0"
 spotbugs = "6.5.9"
 checkstyle = "13.8.0"
