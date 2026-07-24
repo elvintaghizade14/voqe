@@ -59,4 +59,7 @@ subprojects {
     tasks.register('build') {
         dependsOn subprojects.collect { it.tasks.named('build') }
     }
+
+    // Generate and commit your Gradle dependency verification metadata to lock down secure builds via:
+    // ./gradlew --write-verification-metadata sha256
 }
