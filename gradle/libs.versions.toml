@@ -32,7 +32,7 @@ junit-jupiter = "5.11.4"
 testcontainers = "1.19.7"
 
 # Observability
-micrometerTracing = "1.2.4"
+micrometerTracing = "1.7.0"
 datasourceMicrometer = "1.0.5"
 
 # ==========================================
