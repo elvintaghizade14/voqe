@@ -10,7 +10,7 @@ springCloud = "2026.0.0"
 springDependencyManagement = "1.1.4"
 
 # Utilities & Static Analysis
-jackson = "3.0.0"
+jackson = "3.2.1"
 pitest = "1.19.0"
 lombok = "1.18.30"
 spotless = "8.8.0"
