@@ -7,7 +7,7 @@
 java = "21"
 springBoot = "4.1.0"
 springCloud = "2026.0.0"
-springDependencyManagement = "1.1.4"
+springDependencyManagement = "1.1.7"
 
 # Utilities & Static Analysis
 jackson = "3.0.0"
