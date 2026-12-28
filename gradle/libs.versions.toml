@@ -5,8 +5,8 @@
 
 # Core Frameworks
 java = "21"
-springBoot = "4.1.0"
-springCloud = "2026.0.0"
+springBoot = "4.2.1"
+springCloud = "2026.0.1"
 springDependencyManagement = "1.1.7"
 
 # Utilities & Static Analysis
