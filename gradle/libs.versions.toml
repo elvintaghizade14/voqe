@@ -22,7 +22,7 @@ sonarqube = "7.3.1.8318"
 mapstruct = "1.6.3"
 errorproneCore = "2.28.0"
 errorpronePlugin = "5.1.0"
-dependencyCheck = "12.2.2"
+dependencyCheck = "13.1.0"
 lombokMapstructBinding = "0.2.0"
 
 # Testing
